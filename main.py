@@ -94,6 +94,9 @@ def week_split(d):
 
 def week_features(games, eligible):
     """drift, mg, strong — same for every game in the snapshot."""
+    if not eligible:
+        # Neutral week: the gate's z is negative, so rank() yields [].
+        return 1.0, 1.0, 0.0
     last_total = 0.0
     prior_total = 0.0
     for g in games:
@@ -207,20 +210,38 @@ def predict(feats):
 
 
 def rank(snapshot):
-    games = snapshot.get("games") or []
+    if not isinstance(snapshot, dict):
+        snapshot = {}
+    games = snapshot.get("games")
+    if not isinstance(games, list):
+        games = []
     parsed = []
     for g in games:
+        if not isinstance(g, dict):
+            continue
+        if g.get("id") is None or g.get("visits") is None:
+            continue
+        try:
+            v = float(g["visits"])
+        except (TypeError, ValueError):
+            continue
         d = g.get("daily_visits") or []
-        d = [float(x) for x in d]
-        v = float(g.get("visits") or 0)
-        fav = float(g.get("favorites") or 0)
+        if not isinstance(d, list):
+            d = []
+        try:
+            d = [float(x) for x in d][-14:]
+            fav = float(g.get("favorites") or 0)
+            sess = float(g.get("avg_session_min") or 0)
+            dsr = float(g.get("days_since_release") or 1)
+        except (TypeError, ValueError):
+            continue
         parsed.append({
             "id": g.get("id"),
             "_d": d,
             "_v": v,
             "_favr": fav / max(v, 1.0),
-            "_sess": float(g.get("avg_session_min") or 0),
-            "_dsr": float(g.get("days_since_release") or 1),
+            "_sess": sess,
+            "_dsr": dsr,
         })
     eligible = [g for g in parsed if g["_v"] < 25000]
     if not eligible:
